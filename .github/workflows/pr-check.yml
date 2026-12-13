@@ -1,0 +1,42 @@
+# PR 검사: main(prd)으로 향하는 PR 이 열리거나 커밋이 추가될 때 실행한다.
+# 배포는 하지 않는다. 승인자가 보기 전에 "빌드되고 뜨는지"만 확인한다.
+#
+# 넣을 곳: .github/workflows/pr-check.yml
+# 브랜치 보호 규칙에서 필수 상태 검사로 지정할 잡 이름: build-test
+
+name: pr-check
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# 같은 PR 에 커밋을 또 올리면 이전 검사는 취소한다.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v7
+
+      # 이미지를 만들기만 하고 레지스트리에 올리지 않는다.
+      - name: 이미지 빌드(푸시 없음)
+        run: docker build -t sample-app:pr-${{ github.event.pull_request.number }} .
+
+      # 띄워서 응답이 오는지 확인. 실패하면 PR 에 빨간 X 가 붙는다.
+      - name: 기동 확인
+        run: |
+          docker run -d --name app -p 8080:8080 sample-app:pr-${{ github.event.pull_request.number }}
+          sleep 3
+          curl -fsS http://localhost:8080/ | head -n 5
+
+      # 앞 스텝이 실패해도 로그는 남긴다.
+      - name: 컨테이너 로그
+        if: always()
+        run: docker logs app || true
